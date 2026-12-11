@@ -1,2 +1,0 @@
-# valquiria
-SITE DA VALK
