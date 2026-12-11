@@ -11,7 +11,7 @@
    ============================================================ */
 window.VALKIRIA_CONFIG = {
   SUPABASE_URL: 'https://hbyxxhtveotqdsgurssq.supabase.co',
-  SUPABASE_ANON_KEY: 'sb_publishable_sXQ_tPmjCAOrRDvoIs5Ylw_Q0DxtKuR',
+  SUPABASE_ANON_KEY: 'sb_publishable_b1N0iQ9JxrMyfCm2c8IxZw_9GIpP5X7',
   MEMBER_EMAIL: 'membros@valkiria.clan',
   SERVER: 'bawmc.net',
   TAG: 'VALK'
