@@ -11,7 +11,7 @@ select id, 'membro' from auth.users where email = 'membros@valkiria.clan'
 on conflict (user_id) do update set role = excluded.role;
 
 insert into public.site_users (user_id, role)
-select id, 'lider' from auth.users where email = 'seu-email@exemplo.com'  -- TROQUE pelo seu e-mail de líder
+select id, 'lider' from auth.users where email = 'loftoficial1@gmail.com'  -- TROQUE pelo seu e-mail de líder
 on conflict (user_id) do update set role = excluded.role;
 
 do $$
