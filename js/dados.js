@@ -10,7 +10,7 @@
 })(typeof window !== 'undefined' ? window : globalThis, function () {
   'use strict';
 
-  const RANK = ['Líder', 'Vice-líder', 'Oficial', 'Membro', 'Recruta'];
+  const RANK = ['Líder', 'Vice-líder', 'Tester', 'Membro', 'Recruta'];
   const CATS = ['Aviso', 'Evento', 'Guerra', 'Recrutamento'];
   const BUCKET = 'anuncios';
   const RX = {
@@ -61,7 +61,7 @@
   /* ----- linhas do banco -> dados seguros para a tela ----- */
   function toMember(r) {
     if (!r || !RX.uuid.test(r.id) || typeof r.nick !== 'string' || !RX.nick.test(r.nick)) return null;
-    return {id: r.id, nick: r.nick, role: cargoOk(r.role), since: dataOk(r.since) || '2026-01-01'};
+    return {id: r.id, nick: r.nick, role: cargoOk(r.role), since: dataOk(r.since) || '2026-01-01', photo_path: arquivoOk(r.photo_path)};
   }
   function toNews(r) {
     if (!r || !RX.uuid.test(r.id)) return null;
@@ -87,7 +87,7 @@
   /* ----- leitura ----- */
   async function carregarTudo(sb) {
     const [membros, anuncios, config] = await Promise.all([
-      sb.from('members').select('id, nick, role, since').order('nick', {ascending: true}),
+      sb.from('members').select('id, nick, role, since, photo_path').order('nick', {ascending: true}),
       sb.from('news')
         .select('id, title, body, category, pinned, published_on, banner_path, images, created_at')
         .order('pinned', {ascending: false})
@@ -109,6 +109,62 @@
     const url = r && r.data && r.data.publicUrl;
     return typeof url === 'string' && url.startsWith('https://') ? url : null;
   }
+
+   function urlFotoPublica(sb, caminho) {
+  if (!arquivoOk(caminho)) return null;
+
+  const {data} = sb.storage
+    .from('fotos-membros')
+    .getPublicUrl(caminho);
+
+  const url = data && data.publicUrl;
+  return typeof url === 'string' && url.startsWith('https://')
+    ? url
+    : null;
+   }
+
+   async function salvarFotoMembro(sb, membro, blob) {
+  if (!RX.uuid.test(membro.id)) {
+    throw new ErroUsuario('Membro inválido.');
+  }
+
+  if (!(blob instanceof Blob) || blob.type !== 'image/jpeg') {
+    throw new ErroUsuario('Imagem inválida.');
+  }
+
+  if (blob.size > 5 * 1024 * 1024) {
+    throw new ErroUsuario('A foto deve ter no máximo 5 MB.');
+  }
+
+  const caminho = aleatorio() + '.jpg';
+
+  const {error: uploadError} = await sb.storage
+    .from('fotos-membros')
+    .upload(caminho, blob, {
+      contentType: 'image/jpeg',
+      cacheControl: '31536000',
+      upsert: false
+    });
+
+  if (uploadError) throw uploadError;
+
+  const {error: updateError} = await sb.rpc(
+    'atualizar_foto_membro',
+    {
+      p_member_id: membro.id,
+      p_foto_path: caminho
+    }
+  );
+
+  if (updateError) {
+    await sb.storage.from('fotos-membros').remove([caminho]);
+    throw updateError;
+  }
+
+  if (membro.photo_path) {
+    await sb.storage.from('fotos-membros').remove([membro.photo_path]);
+  }
+}
 
   /* Nível de acesso da conta logada: 'lider', 'membro' ou null (sem acesso). */
   async function meuAcesso(sb) {
@@ -251,6 +307,6 @@
     limpa, linha, validarDiscord, validarSenha, validarNick, discordOk,
     toMember, toNews, carregarTudo, urlPublica, meuAcesso,
     publicarAnuncio, removerAnuncio, alternarFixado, adicionarMembro, removerMembro,
-    salvarDiscord, trocarSenhaMembros, enviarCandidatura, listarCandidaturas, decidirCandidatura, mensagemErro
+    salvarDiscord, trocarSenhaMembros, enviarCandidatura, listarCandidaturas, decidirCandidatura, mensagemErrourl, FotoPublica, salvarFotoMembro,
   };
 });
