@@ -89,38 +89,32 @@ function confirmBtn(rotulo, fn) {
   return b;
 }
 const fmt = iso => new Date(iso + 'T12:00:00').toLocaleDateString('pt-BR');
+const sortMembers = a => [...a].sort((x, y) => (RANK.indexOf(x.role) - RANK.indexOf(y.role)) || x.nick.localeCompare(y.nick, 'pt-BR'));
 
-const sortMembers = membros => {
-  const prioridade = [
-    'lider',
-    'vice-lider',
-    'oficial',
-    'membro',
-    'recruta'
-  ];
+// Ordenação independente para os integrantes dos clãs aliados.
+// Normaliza acentos, espaços e maiúsculas para reconhecer os cargos do Supabase.
+const sortAlliedMembers = members => {
+  const prioridade = ['lider', 'vice-lider', 'oficial', 'membro', 'recruta'];
+  const normalizar = cargo => String(cargo || '')
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, '-');
 
-  const normalizar = cargo =>
-    String(cargo || '')
-      .trim()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase();
-
-  return [...membros].sort((a, b) => {
+  return [...members].sort((a, b) => {
     const cargoA = normalizar(a.role);
     const cargoB = normalizar(b.role);
-
-    const posA = prioridade.indexOf(cargoA);
-    const posB = prioridade.indexOf(cargoB);
-
-    const ordemA = posA === -1 ? 999 : posA;
-    const ordemB = posB === -1 ? 999 : posB;
+    const indiceA = prioridade.indexOf(cargoA);
+    const indiceB = prioridade.indexOf(cargoB);
+    const ordemA = indiceA === -1 ? prioridade.length : indiceA;
+    const ordemB = indiceB === -1 ? prioridade.length : indiceB;
 
     return ordemA - ordemB ||
-      a.nick.localeCompare(b.nick, 'pt-BR');
+      cargoA.localeCompare(cargoB, 'pt-BR') ||
+      String(a.nick || '').localeCompare(String(b.nick || ''), 'pt-BR');
   });
 };
-
 
 const sortNews = a => [...a].sort((x, y) => (Number(y.pinned) - Number(x.pinned)) || (y.created - x.created));
 
@@ -564,44 +558,8 @@ function memberCard(m) {
   }
   return card;
 }
-
-function sortAlliedMembers(members) {
-  const prioridade = [
-    'lider',
-    'vice-lider',
-    'oficial',
-    'membro',
-    'recruta'
-  ];
-
-  const normalizar = cargo =>
-    String(cargo || '')
-      .trim()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase();
-
-  return [...members].sort((a, b) => {
-    const cargoA = normalizar(a.role);
-    const cargoB = normalizar(b.role);
-
-    const posA = prioridade.indexOf(cargoA);
-    const posB = prioridade.indexOf(cargoB);
-
-    const ordemA = posA === -1 ? 999 : posA;
-    const ordemB = posB === -1 ? 999 : posB;
-
-    return ordemA - ordemB ||
-      cargoA.localeCompare(cargoB, 'pt-BR') ||
-      a.nick.localeCompare(b.nick, 'pt-BR');
-  });
-}
-
-
 function alliesView(){
- const cards=st.allies.map(c=>{const members = sortAlliedMembers(
-  st.alliedMembers.filter(m => m.clan_id === c.id)
-);return el('article',{class:'card form ally-card'},el('div',{class:'ally-head'},c.image_path?el('img',{src:D.urlFotoPublica(sb,c.image_path),alt:''}):el('span',{class:'ally-icon'},c.icon||'⚔️'),el('div',{},el('h3',{},c.name),(() => {const t=el('span',{class:'role ally-tag'},'['+c.tag+']');t.style.backgroundColor=c.color;t.style.color='#fff';return t;})())),el('p',{class:'sub'},members.length+' membros'),el('div',{class:'mlist'},...members.map(m=>el('div',{class:'mrow'},avatar(m.nick,m.photo_path),el('div',{class:'mtxt'},el('strong',{},'['+c.tag+'] '+m.nick),el('small',{},m.role)),(() => {const t=el('span',{class:'role ally-tag'},m.role);t.style.backgroundColor=c.color;t.style.color='#fff';return t;})()))));});
+ const cards=st.allies.map(c=>{const members=sortAlliedMembers(st.alliedMembers.filter(m=>m.clan_id===c.id));return el('article',{class:'card form ally-card'},el('div',{class:'ally-head'},c.image_path?el('img',{src:D.urlFotoPublica(sb,c.image_path),alt:''}):el('span',{class:'ally-icon'},c.icon||'⚔️'),el('div',{},el('h3',{},c.name),(() => {const t=el('span',{class:'role ally-tag'},'['+c.tag+']');t.style.backgroundColor=c.color;t.style.color='#fff';return t;})())),el('p',{class:'sub'},members.length+' membros'),el('div',{class:'mlist'},...members.map(m=>el('div',{class:'mrow'},avatar(m.nick,m.photo_path),el('div',{class:'mtxt'},el('strong',{},'['+c.tag+'] '+m.nick),el('small',{},m.role)),(() => {const t=el('span',{class:'role ally-tag'},m.role);t.style.backgroundColor=c.color;t.style.color='#fff';return t;})()))));});
  return el('section',{class:'sec'},el('div',{class:'sec-h'},el('h2',{},'Clãs aliados')),el('p',{class:'sub'},'Conheça os membros dos clãs que caminham ao lado da Valkiria.'),el('div',{class:'ally-grid'},...(cards.length?cards:[emptyBox('Nenhum clã aliado cadastrado ainda.')])));
 }
 function newsView() {
@@ -659,7 +617,7 @@ function recruitmentAdminView() {
         try { const r = await D.decidirCandidatura(sb, a.id, 'rejected'); toast(r.webhook === false ? 'Recusada; webhook não enviou.' : 'Candidatura recusada.', r.webhook === false ? 'err' : 'ok'); await carregarCandidaturas(); render(); }
         catch (e) { toast(e.message || 'Não foi possível recusar.', 'err'); }
       }}, 'Recusar')))) : [emptyBox('Nenhuma candidatura pendente.')];
-  return el('section', {class: 'sec'}, el('div', {class: 'sec-h'}, el('h2', {}, 'Recrutamento'),
+  return el('section', {class: 'sec leader-section admin-card-section',id:'admin-recruitment-list'}, el('div', {class: 'sec-h'}, el('h2', {}, 'Candidaturas'),
       el('button', {class: 'ghost', type: 'button', onclick: async () => { await carregarCandidaturas(); render(); }}, 'Atualizar')),
     st.recruitmentError ? notice(st.recruitmentError) : null,
     el('p', {class: 'sub'}, pending.length + ' candidatura(s) aguardando avaliação.'),
@@ -758,9 +716,7 @@ function leaderView() {
   const allyAdmin=st.allies.map(c=>{
     const editName=el('input',{maxlength:40,value:c.name}),editTag=el('input',{maxlength:8,value:c.tag}),editColor=el('input',{type:'color',value:c.color||'#d97706'}),editIcon=el('input',{maxlength:4,value:c.icon||'⚔️'});
     const imageFile=el('input',{type:'file',accept:'image/jpeg,image/png,image/webp'}), n=el('input',{maxlength:16,placeholder:'Nick do membro'}),r=el('input',{maxlength:24,placeholder:'Cargo'});
-    const allyMembers = sortAlliedMembers(
-  st.alliedMembers.filter(m => m.clan_id === c.id)
-).map(m => {
+    const allyMembers=sortAlliedMembers(st.alliedMembers.filter(m=>m.clan_id===c.id)).map(m=>{
       const photoInput=el('input',{type:'file',accept:'image/jpeg,image/png,image/webp',class:'sr',tabindex:'-1','aria-hidden':'true'});
       const photoButton=el('button',{class:'ghost photo-edit',type:'button',onclick:()=>photoInput.click()},m.photo_path?'Trocar foto':'Adicionar foto');
       photoInput.addEventListener('change',async()=>{const f=photoInput.files&&photoInput.files[0];if(!f)return;photoButton.disabled=true;try{const pic=await shrink(f,512,512);await doWrite(()=>D.salvarFotoMembroAliado(sb,m,pic.blob),'Foto de '+m.nick+' do clã aliado atualizada.');}catch(e){toast(e.message==='arquivo'?'Escolha uma imagem JPG, PNG ou WebP de até 15 MB.':D.mensagemErro(e),'err');}finally{photoButton.disabled=false;photoInput.value='';}});
@@ -777,15 +733,25 @@ function leaderView() {
   const passLabel=el('input',{maxlength:40,placeholder:'Ex.: Senha principal'}), passValue=el('input',{type:'password',maxlength:64,placeholder:'Mínimo de 6 caracteres'});
   const passForm=el('form',{class:'card form',onsubmit:e=>{e.preventDefault();doWrite(async()=>{await D.adicionarSenha(sb,passLabel.value,passValue.value);await carregarSenhas();},'Senha adicionada.');}},el('h3',{},'Senha de acesso dos membros — várias senhas ativas'),el('p',{class:'hint'},'Você pode manter várias senhas ativas ao mesmo tempo. Todas liberam a mesma área de membros.'),el('label',{},'Identificação',passLabel),el('label',{},'Nova senha',passValue),el('button',{class:'pri',type:'submit'},'Adicionar senha'),el('div',{class:'mlist'},...(st.passwords||[]).map(x=>el('div',{class:'mrow'},el('div',{class:'mtxt'},el('strong',{},x.label),el('small',{},new Date(x.created_at).toLocaleDateString('pt-BR'))),confirmBtn('Remover senha',()=>doWrite(async()=>{await D.removerSenha(sb,x.id);await carregarSenhas();},'Senha removida.'))))));
   const accessList=st.accessRequests.length?st.accessRequests.map(q=>el('div',{class:'mrow'},el('div',{class:'mtxt'},el('strong',{},q.nick),el('small',{},q.status+' · '+new Date(q.created_at).toLocaleString('pt-BR'))),q.status==='pending'?el('button',{class:'pri',type:'button',onclick:async()=>{await D.decidirAcesso(sb,q,true);await carregarPedidosAcesso();await carregar();render();}},'Aprovar'):null,q.status==='pending'?el('button',{class:'ghost danger',type:'button',onclick:async()=>{await D.decidirAcesso(sb,q,false);await carregarPedidosAcesso();render();}},'Recusar'):q.status==='approved'?el('button',{class:'ghost danger',type:'button',onclick:async()=>{await D.revogarAcesso(sb,q.user_id);await carregarPedidosAcesso();await carregar();render();}},'Revogar acesso'):null)): [emptyBox('Nenhum pedido de acesso.')];
-  return el('div', {class:'leader-panel'},
-    el('header', {class:'leader-hero'},el('div',{},el('span',{class:'leader-kicker'},'CENTRAL DE COMANDO · VALKIRIA'),el('h2',{},'Painel do líder'),el('p',{class:'sub'},'Gerencie membros, aliados e configurações do clã em um só lugar.')),el('button', {class: 'ghost', type: 'button', onclick: () => go(st.tab)}, 'Voltar ao site')),
-    el('div',{class:'leader-stats'},...[[st.members.length,'Membros'],[st.allies.length,'Clãs aliados'],[st.news.length,'Publicações'],[st.accessRequests.filter(x=>x.status==='pending').length,'Acessos pendentes']].map(([n,l])=>el('div',{class:'leader-stat'},el('strong',{},String(n)),el('span',{},l)))),
-    el('section', {class: 'sec leader-section'}, el('h2', {}, 'Membros'), addForm,
-      el('h3', {}, 'Lista atual (' + st.members.length + ')'), el('div', {class: 'mlist'}, listaMembros)),
-    el('section', {class: 'sec leader-section'}, el('h2', {}, 'Anúncios'), pubForm,
-      el('h3', {}, 'Já publicados (' + st.news.length + ')'), el('div', {class: 'mlist'}, listaAnuncios)),
+  const sections = [
+    el('section', {class:'sec leader-section admin-card-section',id:'admin-members'}, el('div',{class:'admin-section-heading'},el('span',{class:'admin-section-icon'},'♟'),el('div',{},el('h2',{},'Membros'),el('p',{class:'hint'},'Gerencie os integrantes do clã.'))), addForm, el('h3',{},'Lista atual ('+st.members.length+')'),el('div',{class:'mlist'},listaMembros)),
+    el('section', {class:'sec leader-section admin-card-section',id:'admin-news'}, el('div',{class:'admin-section-heading'},el('span',{class:'admin-section-icon'},'▤'),el('div',{},el('h2',{},'Anúncios'),el('p',{class:'hint'},'Publique e organize comunicados.'))), pubForm,el('h3',{},'Já publicados ('+st.news.length+')'),el('div',{class:'mlist'},listaAnuncios)),
     recruitmentAdminView(),
-    el('section',{class:'sec leader-section'},el('h2',{},'Gerenciar cargos'),roleForm),el('section',{class:'sec leader-section'},el('h2',{},'Clãs aliados'),allyForm,...allyAdmin),el('section',{class:'sec leader-section'},el('h2',{},'Recrutamento'),el('label',{class:'check'},recToggle,'Recrutamento aberto'),el('p',{class:'hint'},'Quando desativado, a página pública exibirá: Infelizmente não estamos recrutando no momento.')),el('section',{class:'sec'},passForm),el('section',{class:'sec leader-section'},el('h2',{},'Pedidos de acesso ao navegador'),el('div',{class:'mlist'},...accessList)),el('section', {class: 'sec leader-section'}, el('h2', {}, 'Configurações do clã'), discordForm));
+    el('section',{class:'sec leader-section admin-card-section',id:'admin-roles'},el('div',{class:'admin-section-heading'},el('span',{class:'admin-section-icon'},'✦'),el('div',{},el('h2',{},'Gerenciar cargos'),el('p',{class:'hint'},'Crie e personalize cargos.'))),roleForm),
+    el('section',{class:'sec leader-section admin-card-section',id:'admin-allies'},el('div',{class:'admin-section-heading'},el('span',{class:'admin-section-icon'},'⚔'),el('div',{},el('h2',{},'Clãs aliados'),el('p',{class:'hint'},'Gerencie clãs parceiros e integrantes.'))),allyForm,...allyAdmin),
+    el('section',{class:'sec leader-section admin-card-section',id:'admin-recruitment'},el('div',{class:'admin-section-heading'},el('span',{class:'admin-section-icon'},'⌁'),el('div',{},el('h2',{},'Recrutamento'),el('p',{class:'hint'},'Controle a entrada de novos membros.'))),el('label',{class:'check'},recToggle,'Recrutamento aberto'),el('p',{class:'hint'},'Quando desativado, a página pública exibirá: Infelizmente não estamos recrutando no momento.')),
+    el('section',{class:'sec leader-section admin-card-section',id:'admin-passwords'},el('div',{class:'admin-section-heading'},el('span',{class:'admin-section-icon'},'⌑'),el('div',{},el('h2',{},'Senhas de acesso'),el('p',{class:'hint'},'Gerencie as senhas dos membros.'))),passForm),
+    el('section',{class:'sec leader-section admin-card-section',id:'admin-access'},el('div',{class:'admin-section-heading'},el('span',{class:'admin-section-icon'},'◉'),el('div',{},el('h2',{},'Pedidos de acesso'),el('p',{class:'hint'},'Aprove ou revogue o acesso dos navegadores.'))),el('div',{class:'mlist'},...accessList)),
+    el('section',{class:'sec leader-section admin-card-section',id:'admin-settings'},el('div',{class:'admin-section-heading'},el('span',{class:'admin-section-icon'},'⚙'),el('div',{},el('h2',{},'Configurações do clã'),el('p',{class:'hint'},'Ajuste as integrações do site.'))),discordForm)
+  ];
+  const navItems=[['admin-overview','Visão geral','⌂'],['admin-members','Membros','♟'],['admin-news','Anúncios','▤'],['admin-recruitment-list','Candidaturas','✉'],['admin-roles','Cargos','✦'],['admin-allies','Clãs aliados','⚔'],['admin-recruitment','Recrutamento','⌁'],['admin-passwords','Senhas','⌑'],['admin-access','Acessos','◉'],['admin-settings','Configurações','⚙']];
+  const sideLink=(id,label,icon)=>el('button',{type:'button',class:'admin-side-link',onclick:()=>{const target=document.getElementById(id);if(target)target.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});}},el('span',{class:'admin-side-icon'},icon),el('span',{},label));
+  return el('div',{class:'leader-panel'},
+    el('aside',{class:'leader-sidebar'},el('div',{class:'admin-side-brand'},el('span',{class:'admin-side-mark'},'V'),el('div',{},el('strong',{},'VALKIRIA'),el('small',{},'ADMINISTRAÇÃO'))),el('span',{class:'admin-side-label'},'MENU PRINCIPAL'),el('nav',{class:'admin-side-nav','aria-label':'Navegação administrativa'},...navItems.map(([id,label,icon])=>sideLink(id,label,icon))),el('div',{class:'admin-side-bottom'},el('span',{class:'admin-online-dot'}),'Sistema operacional')),
+    el('div',{class:'leader-main'},
+      el('header',{class:'leader-hero',id:'admin-overview'},el('div',{},el('span',{class:'leader-kicker'},'CENTRAL DE COMANDO · VALKIRIA'),el('h2',{},'Painel do líder'),el('p',{class:'sub'},'Acompanhe e gerencie toda a estrutura do clã.')),el('button',{class:'ghost',type:'button',onclick:()=>go(st.tab)},'Voltar ao site')),
+      el('div',{class:'leader-stats'},...[[st.members.length,'Membros','♟'],[st.allies.length,'Clãs aliados','⚔'],[st.news.length,'Publicações','▤'],[st.accessRequests.filter(x=>x.status==='pending').length,'Acessos pendentes','◉']].map(([n,l,i])=>el('div',{class:'leader-stat'},el('span',{class:'admin-stat-icon'},i),el('strong',{},String(n)),el('span',{},l)))),
+      ...sections));
 }
 function footer() {
   return el('footer', {class: 'foot'},
