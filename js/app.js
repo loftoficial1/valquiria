@@ -89,18 +89,29 @@ function confirmBtn(rotulo, fn) {
   return b;
 }
 const fmt = iso => new Date(iso + 'T12:00:00').toLocaleDateString('pt-BR');
+
 const sortMembers = membros => {
   const prioridade = [
-    'Líder',
-    'Vice-líder',
-    'Oficial',
-    'Membro',
-    'Recruta'
+    'lider',
+    'vice-lider',
+    'oficial',
+    'membro',
+    'recruta'
   ];
 
+  const normalizar = cargo =>
+    String(cargo || '')
+      .trim()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+
   return [...membros].sort((a, b) => {
-    const posA = prioridade.indexOf(a.role);
-    const posB = prioridade.indexOf(b.role);
+    const cargoA = normalizar(a.role);
+    const cargoB = normalizar(b.role);
+
+    const posA = prioridade.indexOf(cargoA);
+    const posB = prioridade.indexOf(cargoB);
 
     const ordemA = posA === -1 ? 999 : posA;
     const ordemB = posB === -1 ? 999 : posB;
@@ -109,6 +120,7 @@ const sortMembers = membros => {
       a.nick.localeCompare(b.nick, 'pt-BR');
   });
 };
+
 
 const sortNews = a => [...a].sort((x, y) => (Number(y.pinned) - Number(x.pinned)) || (y.created - x.created));
 
