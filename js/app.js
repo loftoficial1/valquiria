@@ -567,25 +567,33 @@ function memberCard(m) {
 
 function sortAlliedMembers(members) {
   const prioridade = [
-    'líder',
-    'vice-líder',
+    'lider',
+    'vice-lider',
     'oficial',
     'membro',
     'recruta'
   ];
 
+  const normalizar = cargo =>
+    String(cargo || '')
+      .trim()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+
   return [...members].sort((a, b) => {
-    const cargoA = prioridade.indexOf(
-      a.role.trim().toLowerCase()
-    );
+    const cargoA = normalizar(a.role);
+    const cargoB = normalizar(b.role);
 
-    const cargoB = prioridade.indexOf(
-      b.role.trim().toLowerCase()
-    );
+    const posA = prioridade.indexOf(cargoA);
+    const posB = prioridade.indexOf(cargoB);
 
-    return (cargoA === -1 ? 999 : cargoA) -
-           (cargoB === -1 ? 999 : cargoB) ||
-           a.nick.localeCompare(b.nick, 'pt-BR');
+    const ordemA = posA === -1 ? 999 : posA;
+    const ordemB = posB === -1 ? 999 : posB;
+
+    return ordemA - ordemB ||
+      cargoA.localeCompare(cargoB, 'pt-BR') ||
+      a.nick.localeCompare(b.nick, 'pt-BR');
   });
 }
 
