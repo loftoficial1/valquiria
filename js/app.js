@@ -320,7 +320,7 @@ async function openDiscordLogin() {
   try {
     const { error } = await sb..signInWithO({
       provider: 'discord',
-      options: { redirectTo: 'https://loftoficial1.github.io/valquiria/', scopes: 'identify' }
+      options: { redirectTo: location.origin + location.pathname, scopes: 'identify' }
     });
     if (error) throw error;
   } catch (error) {
