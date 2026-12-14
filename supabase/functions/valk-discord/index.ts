@@ -33,7 +33,11 @@ function hexToBytes(hex: string): Uint8Array {
 async function verify(req: Request, body: string): Promise<boolean> {
   const signature = req.headers.get('x-signature-ed25519') ?? '';
   const timestamp = req.headers.get('x-signature-timestamp') ?? '';
-  if (!PUBLIC_KEY || !signature || !timestamp) return false;
+  if (!PUBLIC_KEY || !signature || !timestamp || !/^\d{10,}$/.test(timestamp)) return false;
+  // Rejeita interações assinadas antigas para impedir replay de payloads válidos.
+  const timestampMs = Number(timestamp) * 1000;
+  if (!Number.isFinite(timestampMs) || Math.abs(Date.now() - timestampMs) > 5 * 60 * 1000) return false;
+  if (!/^[0-9a-f]{128}$/i.test(signature) || !/^[0-9a-f]{64}$/i.test(PUBLIC_KEY)) return false;
   try {
     const key = await crypto.subtle.importKey('raw', hexToBytes(PUBLIC_KEY), { name: 'Ed25519' }, false, ['verify']);
     return await crypto.subtle.verify('Ed25519', key, hexToBytes(signature), new TextEncoder().encode(timestamp + body));
@@ -159,7 +163,10 @@ async function closeTicket(interaction: any) {
 
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'Método não permitido.' }, 405);
+  const declaredLength = Number(req.headers.get('content-length') ?? '0');
+  if (declaredLength > 1024 * 1024) return json({ error: 'Payload muito grande.' }, 413);
   const body = await req.text();
+  if (new TextEncoder().encode(body).length > 1024 * 1024) return json({ error: 'Payload muito grande.' }, 413);
   if (!await verify(req, body)) return json({ error: 'Assinatura inválida.' }, 401);
   let interaction: any;
   try { interaction = JSON.parse(body); } catch { return json({ error: 'JSON inválido.' }, 400); }

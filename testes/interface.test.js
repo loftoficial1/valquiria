@@ -237,7 +237,7 @@ test('sem sessão: membros e informações do clã ficam públicos sem senha', a
   assert.ok(doc.raiz.textContent.includes('Membros do clã'));
   assert.ok(doc.raiz.textContent.includes('[VALK] SeuNick'));
   assert.ok(!doc.querySelector('input[type=password]'));
-  assert.ok(botao(doc,'Jornalista'));
+  assert.equal(botao(doc,'Jornalista'), undefined, 'o botão de jornalista não deve aparecer para visitantes sem cargo confirmado');
 });
 
 test('aba pública de recrutamento aparece antes do login e mostra o formulário', async () => {
@@ -251,25 +251,11 @@ test('aba pública de recrutamento aparece antes do login e mostra o formulário
   assert.ok(doc.raiz.textContent.includes('Enviar candidatura'));
 });
 
-test('botão Jornalista abre o formulário de autenticação separado', async () => {
+test('visitante sem cargo Jornalista não recebe botão nem formulário de acesso à redação', async () => {
   const {doc} = carregarSite({sb: criarSb(), config: CONFIG_REAL});
   await esperar();
-  await botao(doc,'Jornalista').click();
-  assert.ok(doc.modal.textContent.includes('Acesso do jornalista'));
-  assert.ok(doc.modal.textContent.includes('Usuário (e-mail)'));
-});
-
-test('jornalista autenticado recebe painel próprio, sem painel administrativo', async () => {
-  const {doc} = carregarSite({sb: criarSb(), config: CONFIG_REAL});
-  await esperar();
-  await botao(doc,'Jornalista').click();
-  const campos=doc.modal.querySelectorAll('input');
-  campos[0].value='jornalista@valk.clan'; campos[1].value='jornalista-forte';
-  await doc.modal.querySelector('form').disparar('submit');
-  await esperar(40);
-  assert.ok(doc.raiz.textContent.includes('Painel do jornalista'));
-  assert.ok(doc.raiz.textContent.includes('Nova notícia'));
-  assert.ok(!doc.raiz.textContent.includes('Central de comando'));
+  assert.equal(botao(doc,'Jornalista'), undefined);
+  assert.ok(!doc.modal.textContent.includes('Acesso do jornalista'));
 });
 
 test('sessão de membro já salva abre o site direto', async () => {

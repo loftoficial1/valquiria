@@ -14,7 +14,7 @@ const configurado = !!(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && CFG.MEMBER_E
   && !CFG.SUPABASE_URL.includes('SEU-PROJETO') && !CFG.SUPABASE_ANON_KEY.startsWith('COLE-AQUI');
 const sb = configurado && window.supabase && window.supabase.createClient
   ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, {
-      auth: {persistSession: true, autoRefreshToken: true, detectSessionInUrl: false}
+      auth: {persistSession: true, autoRefreshToken: true, detectSessionInUrl: true}
     })
   : null;
 const RANK = D.RANK, CATS = D.CATS;
@@ -34,7 +34,7 @@ const st = {
 
 /* ---------- Utilidades de tela (sem innerHTML: tudo entra como texto) ---------- */
 const $ = s => document.querySelector(s);
-const ATTRS = /^(class|id|type|role|href|src|alt|hidden|placeholder|value|maxlength|rows|aria-[a-z]+|title|rel|target|autocomplete|accept|multiple|loading|disabled|tabindex|checked|required|for)$/;
+const ATTRS = /^(class|id|type|role|href|src|alt|hidden|placeholder|value|maxlength|inputmode|rows|aria-[a-z]+|title|rel|target|autocomplete|accept|multiple|loading|disabled|tabindex|checked|required|for)$/;
 function el(tag, attrs, ...kids) {
   const n = document.createElement(tag);
   for (const k in (attrs || {})) {
@@ -125,36 +125,8 @@ const store = {
   set(k, v) { try { if (v == null) localStorage.removeItem('valk:' + k); else localStorage.setItem('valk:' + k, v); } catch (e) {} }
 };
 const sndOn = () => store.get('snd') !== '0';
-let AC = null;
-function audio() {
-  try {
-    const C = window.AudioContext || window.webkitAudioContext;
-    if (!C) return null;
-    AC = AC || new C();
-    if (AC.state === 'suspended') AC.resume();
-    return AC;
-  } catch (e) { return null; }
-}
-function tone(f, f2, dur, tipo, vol) {
-  if (!sndOn()) return;
-  const a = audio();
-  if (!a) return;
-  const t = a.currentTime, o = a.createOscillator(), g = a.createGain();
-  o.type = tipo;
-  o.frequency.setValueAtTime(f, t);
-  if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g); g.connect(a.destination);
-  o.start(t); o.stop(t + dur + 0.03);
-}
-const SFX = {
-  tap: () => tone(780, 520, 0.07, 'triangle', 0.035),
-  ok: () => { tone(523, 0, 0.14, 'sine', 0.05); setTimeout(() => tone(784, 0, 0.22, 'sine', 0.05), 120); },
-  err: () => tone(240, 120, 0.28, 'sawtooth', 0.03),
-  open: () => tone(330, 990, 0.25, 'sine', 0.035)
-};
+const fx = n => window.ValkFX && window.ValkFX.tocar(n);
+const SFX = {tap: () => fx('click'), ok: () => fx('ok'), err: () => fx('err'), open: () => fx('abrir')};
 function applyPrefs() {
   const d = document.documentElement;
   d.dataset.big = store.get('big') === '1' ? '1' : '0';
@@ -226,6 +198,13 @@ function shrink(arquivo, W, H) {
       const im = new Image();
       im.onerror = () => reject(new Error('imagem'));
       im.onload = () => {
+        // Limita dimensões/pixels para evitar imagens-decompressão gigantes (DoS no navegador).
+        if (!Number.isFinite(im.naturalWidth) || !Number.isFinite(im.naturalHeight) ||
+            im.naturalWidth < 1 || im.naturalHeight < 1 ||
+            im.naturalWidth > 8000 || im.naturalHeight > 8000 ||
+            im.naturalWidth * im.naturalHeight > 40000000) {
+          return reject(new Error('dimensoes'));
+        }
         const fixo = !!H;
         const w = fixo ? W : Math.min(W, im.width);
         const h = fixo ? H : Math.round(im.height * w / im.width);
@@ -336,24 +315,80 @@ function openLeaderLogin() {
   openModal(el('div', {class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'll-t'},
     el('h2', {id: 'll-t'}, 'Acesso do líder'), form));
 }
-function openJournalistLogin() {
-  const email = el('input',{type:'email',autocomplete:'username',placeholder:'Usuário (e-mail)',maxlength:120,required:true});
-  const senha = el('input',{type:'password',autocomplete:'current-password',placeholder:'Senha',maxlength:64,required:true});
-  const erro = el('p',{class:'err',role:'alert'});
-  const botao = el('button',{class:'pri',type:'submit'},'Entrar como jornalista');
-  const form = el('form',{class:'form',onsubmit:async e=>{
+async function openDiscordLogin() {
+  if (!sb) return toast('O site ainda não está conectado ao Supabase.', 'err');
+  try {
+    const { error } = await sb.auth.signInWithOAuth({
+      provider: 'discord',
+      options: { redirectTo: location.origin + location.pathname, scopes: 'identify' }
+    });
+    if (error) throw error;
+  } catch (error) {
+    toast('Não foi possível iniciar o login com Discord. Verifique se o provedor Discord está habilitado no Supabase.', 'err');
+  }
+}
+
+function openDiscordAdminPassword() {
+  const senha = el('input', {type:'password', autocomplete:'current-password', placeholder:'Senha de acesso administrativo', maxlength:64, required:true, 'aria-label':'Senha administrativa'});
+  const erro = el('p', {class:'err', role:'alert'});
+  const botao = el('button', {class:'pri', type:'submit'}, 'Confirmar e abrir painel');
+  const form = el('form', {class:'form', onsubmit:async e=>{
     e.preventDefault(); botao.disabled=true; erro.textContent='';
     try {
-      const {error}=await sb.auth.signInWithPassword({email:email.value.trim(),password:senha.value});
-      if(error) throw new Error('Usuário ou senha incorretos.');
-      const acesso=await D.meuAcesso(sb);
-      if(acesso!=='jornalista'){await sb.auth.signOut();throw new Error('Esta conta não possui o cargo de jornalista.');}
-      closeModal(); await entrar('jornalista'); st.journalistPanel=true; render(); toast('Bem-vindo ao painel de jornalista.','ok');
-    } catch(x){erro.textContent=x.message||'Não foi possível entrar.';SFX.err();}
-    finally{botao.disabled=false;}
-  }},el('label',{},'Usuário (e-mail)',email),el('label',{},'Senha',senha),erro,el('div',{class:'row end'},el('button',{class:'ghost',type:'button',onclick:closeModal},'Cancelar'),botao));
-  openModal(el('div',{class:'sheet',role:'dialog','aria-modal':'true','aria-labelledby':'journal-login-title'},el('h2',{id:'journal-login-title'},'Acesso do jornalista'),el('p',{class:'hint'},'Entre com a conta fornecida pela liderança.'),form));
+      const valid = await D.validarSenhaSite(sb, senha.value);
+      if (!valid) throw new Error('Senha incorreta ou temporariamente bloqueada.');
+      closeModal();
+      st.panel = true;
+      await entrar('lider');
+      render();
+      toast('Identidade Discord e senha confirmadas. Acesso administrativo liberado.', 'ok');
+    } catch (error) {
+      erro.textContent = error.message || 'Não foi possível validar a senha.';
+      SFX.err();
+    } finally { botao.disabled=false; }
+  }},
+    el('label', {}, 'Senha de segurança', senha), erro,
+    el('p', {class:'hint'}, 'Sua conta possui um cargo com permissão de Administrador no Discord. Para proteger o painel, confirme também a senha de acesso do site.'),
+    el('div', {class:'row end'}, el('button',{class:'ghost',type:'button',onclick:async()=>{closeModal();await sair();}},'Cancelar e sair'), botao));
+  openModal(el('div',{class:'sheet',role:'dialog','aria-modal':'true','aria-labelledby':'discord-admin-title'},
+    el('h2',{id:'discord-admin-title'},'Verificação administrativa'),
+    el('p',{class:'sub'},'A autenticação pelo Discord foi confirmada.'), form));
 }
+
+async function processDiscordSession(session) {
+  const provider = session?.user?.app_metadata?.provider;
+  if (provider !== 'discord') return false;
+  try {
+    const { data, error } = await sb.functions.invoke('discord-site-auth');
+    if (error) {
+      let message = 'Não foi possível verificar sua conta Discord.';
+      try { const body = await error.context?.json?.(); if (body?.error) message = body.error; } catch (_) {}
+      throw new Error(data?.error || message);
+    }
+    if (data?.is_admin) {
+      openDiscordAdminPassword();
+    } else if (data?.is_journalist) {
+      closeModal();
+      await entrar('jornalista');
+      st.journalistPanel = true;
+      render();
+      toast('Cargo Jornalista confirmado no Discord. Bem-vindo à redação!', 'ok');
+    } else {
+      await entrar('membro');
+      toast('Conta Discord vinculada à VALKIRIA. Bem-vindo, ' + (data?.nick || 'membro') + '!', 'ok');
+    }
+    return true;
+  } catch (error) {
+    await sb.auth.signOut();
+    st.phase='ready';
+    await carregar();
+    iniciarTempoReal();
+    render();
+    toast(error.message || 'Não foi possível confirmar o vínculo Discord.', 'err');
+    return true;
+  }
+}
+
 function journalistView() {
   const title = el('input', {maxlength:80, required:true, placeholder:'Título da notícia'});
   const category = select(CATS, 'Aviso', 'Categoria da notícia');
@@ -373,7 +408,7 @@ function journalistView() {
     try {
       draft.banner = await shrink(file, 1200, 300);
       bannerPreview.src = draft.banner.url; bannerPreview.hidden = false;
-    } catch (x) { toast('Não foi possível usar o banner. Envie JPG, PNG, WebP ou GIF de até 15 MB.', 'err'); }
+    } catch (x) { toast('Imagem inválida ou muito grande. Use JPG, PNG, WebP ou GIF de até 15 MB e no máximo 40 megapixels.', 'err'); }
   });
   imageInput.addEventListener('change', async () => {
     for (const file of [...imageInput.files]) {
@@ -390,7 +425,7 @@ function journalistView() {
   const form = el('form', {class:'card form journalist-editor', onsubmit:async e => {
     e.preventDefault(); send.disabled=true; status.textContent='Publicando...';
     try {
-      await D.publicarAnuncio(sb, {title:title.value, category:category.value, body:body.value, pinned:false, banner:draft.banner, imgs:draft.imgs});
+      await D.publicarAnuncio(sb, {title:title.value, category:category.value, body:body.value, pinned:false, banner:draft.banner, imgs:draft.imgs, journalist:true});
       form.reset(); draft.banner=null; draft.imgs=[]; bannerPreview.hidden=true; bannerPreview.removeAttribute('src'); drawImgs(imageList, draft.imgs);
       status.textContent='Notícia publicada com sucesso.'; toast('Notícia publicada!','ok');
       await carregar(); render();
@@ -497,10 +532,12 @@ function shell() {
       el('nav', {class: 'nav', 'aria-label': 'Seções'}, navBtn('membros', 'Membros'), navBtn('aliados', 'Aliados'), navBtn('anuncios', 'Anúncios'), navBtn('recrutamento', 'Recrutamento')),
       el('button', {class: 'ib', type: 'button', 'aria-label': 'Configurações', title: 'Configurações', onclick: openSettings}, ico('gear'))));
   const corpo = showPanel ? leaderView() : showJournalist ? journalistView() : (st.tab === 'aliados' ? alliesView() : st.tab === 'anuncios' ? newsView() : st.tab === 'recrutamento' ? recruitmentView() : membersView());
-  const journalistButton = el('button',{class:'journalist-fab',type:'button',onclick:()=>{if(st.journalist){st.journalistPanel=true;render();}else openJournalistLogin();}},st.journalist?'Painel jornalista':'Jornalista');
+  const journalistButton = st.journalist && !showPanel && !showJournalist
+    ? el('button',{class:'journalist-fab',type:'button',onclick:()=>{st.journalistPanel=true;render();}},'Painel jornalista')
+    : null;
   return el('div', {}, head,
-    el('main', {class: 'wrap' + anim, id: 'main', tabindex: '-1'},
-      showPanel || showJournalist ? null : hero(), st.err ? notice(st.err) : null, corpo, footer()), journalistButton);
+    el('main', {class: 'wrap', id: 'main', tabindex: '-1'},
+      showPanel || showJournalist ? null : hero(), st.err ? notice(st.err) : null, corpo, footer()), showPanel || showJournalist ? null : journalistButton);
 }
 function hero() {
   const n = st.members.length, m = st.news.length;
@@ -511,6 +548,7 @@ function hero() {
     el('p', {class: 'hero-p'}, 'Fique de olho nos avisos, eventos e guerras, e conheça quem luta ao seu lado.'),
     el('div', {class: 'hero-act'},
       el('button', {class: 'pri', type: 'button', onclick: copiarIp}, 'Copiar IP · ' + SERVER),
+      !st.access ? el('button', {class: 'pri discord-login-btn discord-login-hero', type: 'button', onclick: openDiscordLogin}, 'Entrar com Discord') : null,
       st.discord ? el('a', {class: 'btn ghost', href: st.discord, target: '_blank', rel: 'noopener noreferrer'}, ico('disc'), 'Entrar no Discord') : null),
     el('div', {class: 'stats'},
       el('span', {}, n + (n === 1 ? ' membro' : ' membros')),
@@ -531,7 +569,7 @@ function onHash() {
 function recruitmentView() {
   if (!st.recruitmentEnabled) return el('section',{class:'sec'},el('div',{class:'notice'},el('h2',{},'Recrutamento'),el('p',{},'Infelizmente não estamos recrutando no momento.')));
   const nick = el('input', {maxlength: 16, autocomplete: 'off', placeholder: 'Seu nick no Minecraft', 'aria-label': 'Nick no Minecraft', required: true});
-  const discord = el('input', {maxlength: 80, autocomplete: 'off', placeholder: 'Ex.: usuario ou usuario#0000', 'aria-label': 'Usuário do Discord', required: true});
+  const discord = el('input', {maxlength: 33, autocomplete: 'off', placeholder: '@seuusuario', 'aria-label': '@ da sua conta Discord', required: true});
   const reason = el('textarea', {rows: 5, maxlength: 700, placeholder: 'Conte um pouco sobre você e por que quer entrar na Valkiria…', 'aria-label': 'Por que deseja entrar', required: true});
   const trap = el('input', {maxlength: 120, tabindex: '-1', autocomplete: 'off', 'aria-hidden': 'true'});
   trap.style.position = 'absolute'; trap.style.left = '-10000px';
@@ -544,15 +582,24 @@ function recruitmentView() {
       form.reset();
       status.textContent = resultado.webhook === false
         ? 'Candidatura registrada, mas a notificação do Discord não foi enviada. Avise a liderança.'
-        : 'Candidatura enviada! A liderança da Valkiria irá analisar.';
+        : 'Candidatura enviada! Entre no Discord da VALKIRIA e aguarde a criação do seu canal privado de recrutamento. A equipe falará com você por lá.';
       toast(resultado.webhook === false ? 'Candidatura salva; webhook indisponível.' : 'Candidatura enviada!', resultado.webhook === false ? 'err' : 'ok');
-    } catch (x) { status.textContent = x.message || D.mensagemErro(x); toast(status.textContent, 'err'); }
+    } catch (x) {
+      const mensagem = x.message || D.mensagemErro(x);
+      status.textContent = mensagem;
+      if (/não encontrei essa conta|não encontrei esse @|não está no servidor|entre no servidor|não foi encontrado no servidor/i.test(mensagem)) {
+        const convite = st.discord || 'https://discord.gg/r98uwttWnf';
+        const link = el('a', {class: 'discord-join-link', href: convite, target: '_blank', rel: 'noopener noreferrer'}, ico('disc'), ' Entrar no Discord da VALKIRIA');
+        status.append(document.createTextNode(' '), link);
+      }
+      toast(mensagem, 'err');
+    }
     finally { send.disabled = false; }
   }},
     el('h2', {}, 'Formulário de recrutamento'),
-    el('p', {class: 'hint'}, 'Preencha os dados corretamente. O envio não garante aprovação.'),
+    el('p', {class: 'hint'}, 'Preencha os dados corretamente e informe seu @ do Discord (nome de usuário, por exemplo: @usuario — não é o nome de exibição). Sua conta precisa estar dentro do servidor da VALKIRIA para o sistema localizar você e criar seu canal privado. Após enviar, aguarde o contato da equipe por lá. O envio não garante aprovação.'),
     el('label', {}, 'Nick no Minecraft', nick),
-    el('label', {}, 'Discord', discord),
+    el('label', {}, '@ da sua conta Discord', discord),
     el('label', {}, 'Por que deseja entrar?', reason), trap, send, status);
   return el('section', {class: 'sec'}, form);
 }
@@ -663,15 +710,7 @@ function recruitmentAdminView() {
   const list = pending.length ? pending.map(a => el('article', {class: 'card form'},
     el('div', {class: 'meta'}, el('span', {class: 'role'}, 'Pendente'), el('small', {}, new Date(a.created_at).toLocaleString('pt-BR'))),
     el('h3', {}, a.nick), el('p', {}, 'Discord: ' + a.discord), el('p', {class: 'txt'}, a.reason),
-    el('div', {class: 'row'},
-      el('button', {class: 'pri', type: 'button', onclick: async () => {
-        try { const r = await D.decidirCandidatura(sb, a.id, 'approved'); toast(r.webhook === false ? 'Aprovado; webhook não enviou.' : 'Candidato aprovado e adicionado aos membros.', r.webhook === false ? 'err' : 'ok'); await carregarCandidaturas(); await carregar(); render(); }
-        catch (e) { toast(e.message || 'Não foi possível aprovar.', 'err'); }
-      }}, 'Aprovar'),
-      el('button', {class: 'ghost danger', type: 'button', onclick: async () => {
-        try { const r = await D.decidirCandidatura(sb, a.id, 'rejected'); toast(r.webhook === false ? 'Recusada; webhook não enviou.' : 'Candidatura recusada.', r.webhook === false ? 'err' : 'ok'); await carregarCandidaturas(); render(); }
-        catch (e) { toast(e.message || 'Não foi possível recusar.', 'err'); }
-      }}, 'Recusar')))) : [emptyBox('Nenhuma candidatura pendente.')];
+    el('p', {class: 'hint'}, 'A decisão agora é feita no Discord: use /recrutamento aceitar ou /recrutamento recusar neste canal privado.'))) : [emptyBox('Nenhuma candidatura pendente.')];
   return el('section', {class: 'sec leader-section admin-card-section',id:'admin-recruitment-list'}, el('div', {class: 'sec-h'}, el('h2', {}, 'Candidaturas'),
       el('button', {class: 'ghost', type: 'button', onclick: async () => { await carregarCandidaturas(); render(); }}, 'Atualizar')),
     st.recruitmentError ? notice(st.recruitmentError) : null,
@@ -679,6 +718,12 @@ function recruitmentAdminView() {
     el('div', {class: 'mlist'}, list));
 }
 
+function filtro(linhas, rotulo) {
+  return el('input', {type: 'search', class: 'admin-busca', placeholder: rotulo, 'aria-label': rotulo, oninput: e => {
+    const q = e.target.value.toLowerCase();
+    linhas.forEach(l => { l.hidden = !l.textContent.toLowerCase().includes(q); });
+  }});
+}
 function leaderView() {
   /* Membros */
   const nickIn = el('input', {placeholder: 'Nick no Minecraft', maxlength: 16, autocomplete: 'off', 'aria-label': 'Nick do membro'});
@@ -786,23 +831,54 @@ function leaderView() {
   });
   const recToggle=el('input',{type:'checkbox',checked:st.recruitmentEnabled,onchange:e=>doWrite(()=>D.atualizarRecrutamento(sb,e.target.checked),e.target.checked?'Recrutamento ativado.':'Recrutamento desativado.')});
   const sections = [
-    el('section', {class:'sec leader-section admin-card-section',id:'admin-members'}, el('div',{class:'admin-section-heading'},el('span',{class:'admin-section-icon'},'♟'),el('div',{},el('h2',{},'Membros'),el('p',{class:'hint'},'Gerencie os integrantes do clã.'))), addForm, el('h3',{},'Lista atual ('+st.members.length+')'),el('div',{class:'mlist'},listaMembros)),
-    el('section', {class:'sec leader-section admin-card-section',id:'admin-news'}, el('div',{class:'admin-section-heading'},el('span',{class:'admin-section-icon'},'▤'),el('div',{},el('h2',{},'Anúncios'),el('p',{class:'hint'},'Publique e organize comunicados.'))), pubForm,el('h3',{},'Já publicados ('+st.news.length+')'),el('div',{class:'mlist'},listaAnuncios)),
+    el('section', {class:'sec leader-section admin-card-section',id:'admin-members'}, el('div',{class:'admin-section-heading'},el('span',{class:'admin-section-icon'},'♟'),el('div',{},el('h2',{},'Membros'),el('p',{class:'hint'},'Gerencie os integrantes do clã.'))), addForm, el('h3',{},'Lista atual ('+st.members.length+')'),filtro(listaMembros,'Buscar membro…'),el('div',{class:'mlist'},listaMembros)),
+    el('section', {class:'sec leader-section admin-card-section',id:'admin-news'}, el('div',{class:'admin-section-heading'},el('span',{class:'admin-section-icon'},'▤'),el('div',{},el('h2',{},'Anúncios'),el('p',{class:'hint'},'Publique e organize comunicados.'))), pubForm,el('h3',{},'Já publicados ('+st.news.length+')'),filtro(listaAnuncios,'Buscar anúncio…'),el('div',{class:'mlist'},listaAnuncios)),
     recruitmentAdminView(),
     el('section',{class:'sec leader-section admin-card-section',id:'admin-roles'},el('div',{class:'admin-section-heading'},el('span',{class:'admin-section-icon'},'✦'),el('div',{},el('h2',{},'Gerenciar cargos'),el('p',{class:'hint'},'Crie e personalize cargos.'))),roleForm),
     el('section',{class:'sec leader-section admin-card-section',id:'admin-allies'},el('div',{class:'admin-section-heading'},el('span',{class:'admin-section-icon'},'⚔'),el('div',{},el('h2',{},'Clãs aliados'),el('p',{class:'hint'},'Gerencie clãs parceiros e integrantes.'))),allyForm,...allyAdmin),
     el('section',{class:'sec leader-section admin-card-section',id:'admin-recruitment'},el('div',{class:'admin-section-heading'},el('span',{class:'admin-section-icon'},'⌁'),el('div',{},el('h2',{},'Recrutamento'),el('p',{class:'hint'},'Controle a entrada de novos membros.'))),el('label',{class:'check'},recToggle,'Recrutamento aberto'),el('p',{class:'hint'},'Quando desativado, a página pública exibirá: Infelizmente não estamos recrutando no momento.')),
-    el('section',{class:'sec leader-section admin-card-section',id:'admin-journalists'},el('div',{class:'admin-section-heading'},el('span',{class:'admin-section-icon'},'✎'),el('div',{},el('h2',{},'Acesso de jornalistas'),el('p',{class:'hint'},'Contas de jornalista são criadas pela liderança.'))),el('div',{class:'card form'},el('p',{},'1. Crie o usuário em Supabase → Authentication → Users → Add user.'),el('p',{},'2. Copie o UUID da conta e execute o SQL abaixo no SQL Editor, trocando o e-mail:'),el('pre',{class:'sql-help'},"insert into public.site_users(user_id,role) select id,'jornalista' from auth.users where lower(email)=lower('jornalista@exemplo.com') on conflict(user_id) do update set role='jornalista';"),el('p',{class:'hint'},'O jornalista poderá publicar notícias, mas não terá acesso ao painel administrativo.'))),
+    el('section',{class:'sec leader-section admin-card-section',id:'admin-journalists'},el('div',{class:'admin-section-heading'},el('span',{class:'admin-section-icon'},'✎'),el('div',{},el('h2',{},'Acesso de jornalistas'),el('p',{class:'hint'},'Contas de jornalista são criadas pela liderança.'))),el('div',{class:'card form'},el('p',{},'O acesso à redação agora é liberado diretamente pelo cargo do Discord.'),el('p',{},'1. No Discord, abra as configurações do servidor e copie o ID do cargo Jornalista.'),el('p',{},'2. Cadastre esse ID no Secret DISCORD_JOURNALIST_ROLE_ID da Edge Function discord-site-auth no Supabase.'),el('p',{},'3. O jornalista deve entrar pelo botão Entrar com Discord. O botão Painel jornalista só aparece após a confirmação do cargo.'),el('p',{class:'hint'},'O cargo é verificado no servidor a cada autenticação. Jornalistas não recebem acesso ao painel administrativo.'))),
     el('section',{class:'sec leader-section admin-card-section',id:'admin-settings'},el('div',{class:'admin-section-heading'},el('span',{class:'admin-section-icon'},'⚙'),el('div',{},el('h2',{},'Configurações do clã'),el('p',{class:'hint'},'Ajuste as integrações do site.'))),discordForm)
   ];
-  const navItems=[['admin-overview','Visão geral','⌂'],['admin-members','Membros','♟'],['admin-news','Anúncios','▤'],['admin-recruitment-list','Candidaturas','✉'],['admin-roles','Cargos','✦'],['admin-allies','Clãs aliados','⚔'],['admin-recruitment','Recrutamento','⌁'],['admin-journalists','Jornalistas','✎'],['admin-settings','Configurações','⚙']];
-  const sideLink=(id,label,icon)=>el('button',{type:'button',class:'admin-side-link',onclick:()=>{const target=document.getElementById(id);if(target)target.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});}},el('span',{class:'admin-side-icon'},icon),el('span',{},label));
-  return el('div',{class:'leader-panel'},
-    el('aside',{class:'leader-sidebar'},el('div',{class:'admin-side-brand'},el('span',{class:'admin-side-mark'},'V'),el('div',{},el('strong',{},'VALKIRIA'),el('small',{},'ADMINISTRAÇÃO'))),el('span',{class:'admin-side-label'},'MENU PRINCIPAL'),el('nav',{class:'admin-side-nav','aria-label':'Navegação administrativa'},...navItems.map(([id,label,icon])=>sideLink(id,label,icon))),el('div',{class:'admin-side-bottom'},el('span',{class:'admin-online-dot'}),'Sistema operacional')),
-    el('div',{class:'leader-main'},
-      el('header',{class:'leader-hero',id:'admin-overview'},el('div',{},el('span',{class:'leader-kicker'},'CENTRAL DE COMANDO · VALKIRIA'),el('h2',{},'Painel do líder'),el('p',{class:'sub'},'Acompanhe e gerencie toda a estrutura do clã.')),el('button',{class:'ghost',type:'button',onclick:()=>go(st.tab)},'Voltar ao site')),
-      el('div',{class:'leader-stats'},...[[st.members.length,'Membros','♟'],[st.allies.length,'Clãs aliados','⚔'],[st.news.length,'Publicações','▤'],[st.recruitments.filter(x=>x.status==='pending').length,'Candidaturas','✉']].map(([n,l,i])=>el('div',{class:'leader-stat'},el('span',{class:'admin-stat-icon'},i),el('strong',{},String(n)),el('span',{},l)))),
-      ...sections));
+  const pend = st.recruitments.filter(x => x.status === 'pending').length;
+  const abas = [
+    ['inicio', 'Visão geral', '⌂'],
+    ['membros', 'Membros', '♟', st.members.length, 'Adicionar ou remover jogadores'],
+    ['anuncios', 'Anúncios', '▤', st.news.length, 'Publicar e fixar avisos'],
+    ['recrutamento', 'Recrutamento', '✉', pend, st.recruitmentEnabled ? 'Aberto: ver candidaturas' : 'Fechado no momento'],
+    ['cargos', 'Cargos', '✦', st.roles.length, 'Criar tags e cores'],
+    ['aliados', 'Clãs aliados', '⚔', st.allies.length, 'Editar clãs parceiros'],
+    ['jornalistas', 'Jornalistas', '✎', null, 'Liberar acesso à redação'],
+    ['config', 'Configurações', '⚙', null, 'Link do Discord']
+  ];
+  const icone = (classe, i) => el('span', {class: classe, 'aria-hidden': 'true'}, i);
+  const inicio = el('section', {class: 'admin-home'}, ...abas.slice(1).map(([id, nome, ic, n, dica]) =>
+    el('button', {type: 'button', class: 'admin-quick', onclick: () => abrir(id)},
+      icone('admin-quick-ic', ic), n == null ? null : el('strong', {}, String(n)), el('span', {}, nome), el('small', {}, dica))));
+  const grupos = {inicio: [inicio], membros: [sections[0]], anuncios: [sections[1]], recrutamento: [sections[5], sections[2]],
+    cargos: [sections[3]], aliados: [sections[4]], jornalistas: [sections[6]], config: [sections[7]]};
+  const titulo = el('h2', {});
+  const links = abas.map(([id, nome, ic, n]) => el('button', {type: 'button', class: 'admin-side-link', onclick: () => abrir(id)},
+    icone('admin-side-icon', ic), el('span', {}, nome),
+    n ? el('span', {class: 'admin-badge' + (id === 'recrutamento' ? ' alerta' : '')}, String(n)) : null));
+  function abrir(id) {
+    if (!grupos[id]) id = 'inicio';
+    st.adminTab = id;
+    Object.entries(grupos).forEach(([k, g]) => g.forEach(sec => { sec.hidden = k !== id; }));
+    abas.forEach(([k, nome], i) => {
+      links[i].setAttribute('aria-current', String(k === id));
+      if (k === id) titulo.textContent = k === 'inicio' ? 'Painel do líder' : nome;
+    });
+  }
+  abrir(st.adminTab);
+  return el('div', {class: 'leader-panel'},
+    el('aside', {class: 'leader-sidebar'},
+      el('div', {class: 'admin-side-brand'}, el('span', {class: 'admin-side-mark'}, 'V'), el('div', {}, el('strong', {}, 'VALKIRIA'), el('small', {}, 'Administração'))),
+      el('nav', {class: 'admin-side-nav', 'aria-label': 'Navegação administrativa'}, ...links)),
+    el('div', {class: 'leader-main'},
+      el('header', {class: 'leader-hero'}, el('div', {}, titulo, el('p', {class: 'sub'}, 'Tudo do clã em um só lugar.')),
+        el('button', {class: 'ghost', type: 'button', onclick: () => go(st.tab)}, 'Voltar ao site')),
+      inicio, ...sections));
 }
 function footer() {
   return el('footer', {class: 'foot'},
@@ -828,10 +904,14 @@ async function boot() {
   try {
     const {data}=await sb.auth.getSession();
     if(data&&data.session){
-      const acesso=await D.meuAcesso(sb);
-      if(['lider','sublider','jornalista'].includes(acesso)) return await entrar(acesso);
-      // Sessões antigas de membro não são mais necessárias para navegar publicamente.
-      await sb.auth.signOut();
+      if (data.session.user?.app_metadata?.provider === 'discord') {
+        if (await processDiscordSession(data.session)) return;
+      } else {
+        const acesso=await D.meuAcesso(sb);
+        if(['lider','sublider','jornalista'].includes(acesso)) return await entrar(acesso);
+        // Sessões antigas de membro não são mais necessárias para navegar publicamente.
+        await sb.auth.signOut();
+      }
     }
   } catch(e) { /* leitura pública continua disponível */ }
   st.phase='loading';render();await carregar();st.phase='ready';iniciarTempoReal();render();

@@ -16,6 +16,7 @@ function fakeSb(responder = () => ({data: null, error: null})) {
   const reg = c => { chamadas.push(c); return c; };
   return {
     chamadas,
+    auth: { getUser: async () => ({data:{user:{id:'3f2b8c1e-9a7d-4b6e-8c2f-1a2b3c4d5e6f'}},error:null}) },
     from(tabela) {
       const ops = [];
       const q = {
@@ -141,9 +142,9 @@ test('carregarTudo: lê as três tabelas e descarta linhas inválidas', async ()
 
 test('publicarAnuncio: envia banner e imagem e grava o anúncio com os caminhos', async () => {
   const sb = fakeSb(c => (c.storage ? {data: {}, error: null} : {data: null, error: null}));
-  const blob = {type: 'image/jpeg'};
+  const blob = new Blob(['jpeg-test'], {type: 'image/jpeg'});
   await D.publicarAnuncio(sb, {title: 'Guerra amanhã', category: 'Guerra', body: 'Todos online às 20h.',
-    pinned: true, banner: {blob}, imgs: [{blob, cap: 'Mapa', pos: 1}]});
+    pinned: true, banner: {blob}, imgs: [{blob, cap: 'Mapa', pos: 1}], journalist:true});
   const uploads = sb.chamadas.filter(c => c.storage === 'upload');
   assert.equal(uploads.length, 2);
   assert.ok(uploads.every(u => u.opcoes.contentType === 'image/jpeg' && u.opcoes.upsert === false));
@@ -151,7 +152,7 @@ test('publicarAnuncio: envia banner e imagem e grava o anúncio com os caminhos'
   const dados = insert.ops.find(o => o.op === 'insert').v;
   assert.equal(dados.category, 'Guerra');
   assert.equal(dados.pinned, true);
-  assert.match(dados.banner_path, /^[0-9a-f]{32}\.jpg$/);
+  assert.match(dados.banner_path, /^[0-9a-f-]{36}\/[0-9a-f]{32}\.jpg$/);
   assert.equal(dados.images.length, 1);
   assert.equal(dados.images[0].caption, 'Mapa');
   assert.equal(dados.images[0].pos, 1);
@@ -162,13 +163,23 @@ test('publicarAnuncio: se o banco recusar, apaga as imagens que já tinham sido 
   const sb = fakeSb(c => (c.storage
     ? {data: {}, error: null}
     : {data: null, error: {code: '42501', message: 'new row violates row-level security policy'}}));
-  const blob = {type: 'image/jpeg'};
+  const blob = new Blob(['jpeg-test'], {type: 'image/jpeg'});
   await assert.rejects(
     D.publicarAnuncio(sb, {title: 'T', category: 'Aviso', body: 'B', banner: {blob}, imgs: [{blob, cap: '', pos: 0}]}),
     err => D.mensagemErro(err) === 'Seu acesso não permite alterar isto.');
   const removido = sb.chamadas.find(c => c.storage === 'remove');
   assert.ok(removido, 'deveria remover as imagens já enviadas');
   assert.equal(removido.caminhos.length, 2);
+});
+
+test('publicarAnuncio: líder mantém imagens na raiz e rejeita arquivos que não sejam JPEG', async () => {
+  const sb = fakeSb(c => (c.storage ? {data: {}, error: null} : {data: null, error: null}));
+  const blob = new Blob(['jpeg-test'], {type: 'image/jpeg'});
+  await D.publicarAnuncio(sb, {title:'Aviso', category:'Aviso', body:'Texto', banner:{blob}, imgs:[]});
+  const upload = sb.chamadas.find(c => c.storage === 'upload');
+  assert.match(upload.caminho, /^[0-9a-f]{32}\.jpg$/);
+  const invalid = new Blob(['svg'], {type:'image/svg+xml'});
+  await assert.rejects(D.publicarAnuncio(sb, {title:'Aviso', body:'Texto', banner:{blob:invalid}, imgs:[]}), D.ErroUsuario);
 });
 
 test('publicarAnuncio: sem título ou texto, não chama o banco', async () => {

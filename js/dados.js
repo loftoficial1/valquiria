@@ -165,8 +165,11 @@
   }
 
   /* ----- escritas: o banco só aceita se a conta for de líder (regra no próprio banco) ----- */
-  async function enviarImagem(sb, blob, enviados) {
-    const caminho = aleatorio() + '.jpg';
+  async function enviarImagem(sb, blob, enviados, ownerId) {
+    if (!(blob instanceof Blob) || blob.type !== 'image/jpeg' || blob.size < 1 || blob.size > 5 * 1024 * 1024) {
+      throw new ErroUsuario('Imagem inválida. Envie uma imagem JPEG de até 5 MB.');
+    }
+    const caminho = (ownerId ? ownerId + '/' : '') + aleatorio() + '.jpg';
     const {error} = await sb.storage.from(BUCKET).upload(caminho, blob, {
       contentType: 'image/jpeg', cacheControl: '31536000', upsert: false
     });
@@ -180,17 +183,24 @@
     if (!title || !body) throw new ErroUsuario('Preencha o título e o texto.');
     const enviados = [];
     try {
-      const banner_path = f.banner ? await enviarImagem(sb, f.banner.blob, enviados) : null;
+      const {data: authData, error: authError} = await sb.auth.getUser();
+      if (authError || !authData || !authData.user || !RX.uuid.test(authData.user.id)) {
+        throw new ErroUsuario('Entre novamente para publicar a notícia.');
+      }
+      const authorId = authData.user.id;
+      // Jornalistas ficam isolados em sua pasta; uploads da liderança preservam o caminho legado.
+      const storageOwner = f.journalist === true ? authorId : null;
+      const banner_path = f.banner ? await enviarImagem(sb, f.banner.blob, enviados, storageOwner) : null;
       const images = [];
       for (const img of (f.imgs || []).slice(0, 3)) {
         images.push({
-          path: await enviarImagem(sb, img.blob, enviados),
+          path: await enviarImagem(sb, img.blob, enviados, storageOwner),
           caption: linha(img.cap, 90),
           pos: posOk(img.pos)
         });
       }
       const {error} = await sb.from('news').insert({
-        title, body, category: categoriaOk(f.category), pinned: f.pinned === true, author_id: sb.auth && sb.auth.getUser ? ((await sb.auth.getUser()).data.user || {}).id || null : null, banner_path, images
+        title, body, category: categoriaOk(f.category), pinned: f.pinned === true, author_id: authorId, banner_path, images
       });
       if (error) throw error;
     } catch (e) {
@@ -267,9 +277,9 @@
   /* ----- recrutamento: Edge Function pública com validação no servidor ----- */
   async function enviarCandidatura(sb, f) {
     const nick = validarNick(f.nick);
-    const discord = linha(f.discord, 80);
+    const discord = linha(f.discord, 40).replace(/^@+/, '');
     const reason = limpa(f.reason, 700);
-    if (!discord || discord.length < 2) throw new ErroUsuario('Informe seu usuário do Discord.');
+    if (!/^[a-zA-Z0-9_.]{2,32}$/.test(discord)) throw new ErroUsuario('Informe seu @ do Discord. Exemplo: @usuario.');
     if (!reason || reason.length < 20) throw new ErroUsuario('Explique por que deseja entrar (mínimo de 20 caracteres).');
     return chamarRecrutamento(sb, {action: 'submit', nick, discord, reason, website: limpa(f.website, 120)});
   }
