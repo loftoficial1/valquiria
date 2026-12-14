@@ -231,7 +231,7 @@ function shrink(arquivo, W, H) {
 /* ---------- Entrada, carga de dados e tempo real ---------- */
 async function entrar(acesso) {
   st.access = acesso;
-  try { st.accessUserId = (await sb..getUser()).data.user.id; } catch(e) { st.accessUserId = null; }
+  try { st.accessUserId = (await sb.auth.getUser()).data.user.id; } catch(e) { st.accessUserId = null; }
   st.leader = acesso === 'lider';
   st.journalist = acesso === 'jornalista';
   st.canManagePhotos = ['lider', 'sublider'].includes(acesso);
@@ -276,7 +276,7 @@ function agendarCarga() {
 }
 async function sair() {
   pararTempoReal();
-  try { await sb..signOut(); } catch (e) { /* sem rede: a sessão local é apagada mesmo assim */ }
+  try { await sb.auth.signOut(); } catch (e) { /* sem rede: a sessão local é apagada mesmo assim */ }
   Object.assign(st, {access: null, leader: false, journalist: false, journalistPanel: false, canManagePhotos: false, panel: false, members: [], news: [], phase: 'ready'});
   closeModal();
   render();
@@ -293,10 +293,10 @@ function openLeaderLogin() {
     e.preventDefault();
     botao.disabled = true; erro.textContent = '';
     try {
-      const {error} = await sb..signInWithPassword({email: email.value.trim(), password: senha.value});
+      const {error} = await sb.auth.signInWithPassword({email: email.value.trim(), password: senha.value});
       if (error) throw new Error('E-mail ou senha incorretos.');
       const acesso = await D.meuAcesso(sb);
-      if (!['lider', 'sublider'].includes(acesso)) { await sb..signOut(); throw new Error('Esta conta não tem permissão de liderança.'); }
+      if (!['lider', 'sublider'].includes(acesso)) { await sb.auth.signOut(); throw new Error('Esta conta não tem permissão de liderança.'); }
       closeModal();
       st.panel = acesso === 'lider';
       SFX.open();
@@ -318,7 +318,7 @@ function openLeaderLogin() {
 async function openDiscordLogin() {
   if (!sb) return toast('O site ainda não está conectado ao Supabase.', 'err');
   try {
-    const { error } = await sb..signInWithO({
+    const { error } = await sb.auth.signInWithOAuth({
       provider: 'discord',
       options: { redirectTo: location.origin + location.pathname, scopes: 'identify' }
     });
